@@ -245,10 +245,11 @@ class GraphStore:
 class GraphExpander:
     """Boosts retrieved chunks that are graph neighbors of the top seed hits."""
 
-    def __init__(self, store: GraphStore, *, seed_count: int = 5, boost_per_edge: float = 0.02) -> None:
+    def __init__(self, store: GraphStore, *, seed_count: int = 3, boost_per_edge: float = 0.005, same_file_boost: float = 0.001) -> None:
         self.store = store
         self.seed_count = seed_count
         self.boost_per_edge = boost_per_edge
+        self.same_file_boost = same_file_boost
 
     def expand(
         self,
@@ -277,11 +278,15 @@ class GraphExpander:
             base = chunk.rerank_score if chunk.rerank_score is not None else chunk.rrf_score
             boost = neighbor_boost.get(key, 0.0)
             if key[0] in seed_files:
-                boost += 0.002
+                boost += self.same_file_boost
             scored.append((base + boost, chunk))
 
-        ordered = sorted(scored, key=lambda item: (item[0], item[1].rrf_score), reverse=True)
-        return [
-            replace(chunk, rank=rank)
-            for rank, (_score, chunk) in enumerate(ordered[:top_k], start=1)
+        # Preserve the fused head order; use graph evidence only to fill tail slots.
+        head_n = max(0, min(top_k - 1, len(chunks)))
+        head = [replace(chunk, rank=rank) for rank, chunk in enumerate(chunks[:head_n], start=1)]
+        tail = sorted(scored[head_n:], key=lambda item: (item[0], item[1].rrf_score), reverse=True)
+        result = head + [
+            replace(chunk, rank=head_n + idx)
+            for idx, (_score, chunk) in enumerate(tail[: max(0, top_k - head_n)], start=1)
         ]
+        return result[:top_k]

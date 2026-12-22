@@ -91,7 +91,8 @@ def test_graph_expander_boosts_neighbor_chunks(tmp_path) -> None:
     ]
     neighbor = _chunk("c2", "b.py", "helper", rrf=0.027, rank=6)
     expanded = GraphExpander(store).expand("repo", "q", [seed, *unrelated, neighbor], top_k=3)
-    assert expanded[0].chunk_id == "c2"  # graph neighbor boosted above unrelated
+    assert expanded[0].chunk_id == "c1"  # fused head order is preserved
+    assert expanded[-1].chunk_id == "c2"  # graph neighbor fills the tail slot
 
 
 def test_agent_open_file_and_search_tools_are_read_only(tmp_path) -> None:

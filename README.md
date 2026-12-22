@@ -236,8 +236,10 @@ Phase 1 added the rigorous eval harness (`pyjwt-agentic-v1`, 50 labeled question
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | baseline | dev | hybrid | 0.9706 | 0.8578 | Phase 1 baseline |
 | baseline | holdout | hybrid | 1.0000 | 1.0000 | Phase 1 baseline |
-| graph-hybrid | dev | hybrid | 0.9706 | 0.6799 | graph expansion regressed MRR |
-| graph-hybrid | holdout | hybrid | 0.8125 | 0.6063 | graph expansion regressed holdout |
+| graph-hybrid-v1 | dev | hybrid | 0.9706 | 0.6799 | aggressive boost regressed MRR |
+| graph-hybrid-v1 | holdout | hybrid | 0.8125 | 0.6063 | aggressive boost regressed holdout |
+| graph-hybrid-v2 | dev | hybrid | 1.0000 | 0.8637 | preserves fused head; graph fills tail slot |
+| graph-hybrid-v2 | holdout | hybrid | 1.0000 | 1.0000 | matches baseline on holdout |
 
 Reranker and agent answer-quality runs are implemented but were not benchmarked in this pass; run them with `--rerank` and `--agent` once model/API budget allows.
 

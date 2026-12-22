@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal, Optional, Sequence
 
-from app.services.gemini_client import LLMGenerator
+from app.services.gemini_client import LLMGenerator, LLMUsage
 from app.services.retriever import HybridRetriever, RetrievedChunk, SearchMode
 
 ABSTAIN_MESSAGE = "I couldn't find sufficient evidence in this repository to answer that question."
@@ -187,10 +187,36 @@ class RAGService:
         self.bm25_threshold = bm25_threshold
         self.max_context_chars = max_context_chars
 
+    def _generate(
+        self,
+        *,
+        system_instruction: str,
+        user_prompt: str,
+        temperature: float,
+        usage_out: Optional[list[LLMUsage]],
+    ) -> str:
+        """Generate text, collecting token usage when the LLM supports it."""
+        generate_with_usage = getattr(self.llm, "generate_with_usage", None)
+        if usage_out is not None and callable(generate_with_usage):
+            result = generate_with_usage(
+                system_instruction=system_instruction,
+                user_prompt=user_prompt,
+                temperature=temperature,
+            )
+            usage_out.append(result.usage)
+            return result.text
+        return self.llm.generate(
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            temperature=temperature,
+        )
+
     def rewrite_followup_question(
         self,
         question: str,
         chat_history: Sequence[dict[str, str]],
+        *,
+        usage_out: Optional[list[LLMUsage]] = None,
     ) -> str:
         """Rewrite a follow-up question into a standalone search query using chat history only."""
         cleaned = question.strip()
@@ -213,10 +239,11 @@ class RAGService:
             + f"\n\nLatest follow-up question: {cleaned}\n"
             "Standalone question:"
         )
-        rewritten = self.llm.generate(
+        rewritten = self._generate(
             system_instruction=REWRITE_SYSTEM_INSTRUCTION,
             user_prompt=prompt,
             temperature=0.0,
+            usage_out=usage_out,
         ).strip()
         return rewritten or cleaned
 
@@ -227,9 +254,14 @@ class RAGService:
         *,
         chat_history: Sequence[dict[str, str]] = (),
         mode: SearchMode = "hybrid",
+        usage_out: Optional[list[LLMUsage]] = None,
     ) -> RagAnswer:
         """Answer a repository question strictly from freshly retrieved evidence."""
-        standalone_query = self.rewrite_followup_question(question, chat_history)
+        standalone_query = self.rewrite_followup_question(
+            question,
+            chat_history,
+            usage_out=usage_out,
+        )
 
         retrieved_chunks = self.retriever.retrieve(
             repository_id,
@@ -262,10 +294,11 @@ class RAGService:
             "citing exact file paths, symbol names, and line ranges."
         )
 
-        answer_text = self.llm.generate(
+        answer_text = self._generate(
             system_instruction=RAG_SYSTEM_INSTRUCTION,
             user_prompt=user_prompt,
             temperature=0.1,
+            usage_out=usage_out,
         ).strip()
 
         if ABSTAIN_MESSAGE.lower() in answer_text.lower() and len(answer_text) <= len(ABSTAIN_MESSAGE) + 20:

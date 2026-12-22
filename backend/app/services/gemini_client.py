@@ -1,5 +1,6 @@
 """Official Google Gemini API client wrapper with timeouts and bounded retries."""
 
+from dataclasses import dataclass
 import logging
 import time
 from typing import Callable, Optional, Protocol
@@ -21,6 +22,23 @@ class GeminiConfigurationError(GeminiError):
 
 class GeminiRequestError(GeminiError):
     """Raised when a Gemini request fails after bounded retries."""
+
+
+@dataclass(frozen=True)
+class LLMUsage:
+    """Token usage reported by an LLM provider, when available."""
+
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    total_tokens: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class LLMResult:
+    """Text completion plus optional provider usage metadata."""
+
+    text: str
+    usage: LLMUsage = LLMUsage()
 
 
 class LLMGenerator(Protocol):
@@ -88,14 +106,14 @@ class GoogleGeminiClient:
         )
         return self._client
 
-    def generate(
+    def generate_with_usage(
         self,
         *,
         system_instruction: str,
         user_prompt: str,
         temperature: float = 0.1,
-    ) -> str:
-        """Call Gemini models.generate_content with bounded retries for transient failures."""
+    ) -> LLMResult:
+        """Call Gemini models.generate_content and return text plus token usage."""
         client = self._get_client()
         config = types.GenerateContentConfig(
             system_instruction=system_instruction,
@@ -113,7 +131,14 @@ class GoogleGeminiClient:
                 text = (getattr(response, "text", None) or "").strip()
                 if not text:
                     raise GeminiRequestError("Gemini returned an empty response.")
-                return text
+
+                usage_meta = getattr(response, "usage_metadata", None)
+                usage = LLMUsage(
+                    prompt_tokens=getattr(usage_meta, "prompt_token_count", None),
+                    completion_tokens=getattr(usage_meta, "candidates_token_count", None),
+                    total_tokens=getattr(usage_meta, "total_token_count", None),
+                )
+                return LLMResult(text=text, usage=usage)
             except GeminiError:
                 raise
             except Exception as exc:
@@ -144,3 +169,17 @@ class GoogleGeminiClient:
         raise GeminiRequestError(
             f"Gemini request failed ({prefix}{detail})"
         ) from last_exc
+
+    def generate(
+        self,
+        *,
+        system_instruction: str,
+        user_prompt: str,
+        temperature: float = 0.1,
+    ) -> str:
+        """Generate a text completion (compatibility wrapper without usage)."""
+        return self.generate_with_usage(
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            temperature=temperature,
+        ).text

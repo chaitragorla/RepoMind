@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 import subprocess
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
@@ -13,12 +14,15 @@ from app.evaluation.metrics import (
     ExpectedLabel,
     aggregate_metrics,
     dedupe_chunks_by_file_and_symbol,
+    evaluate_citations,
     evaluate_question,
     evaluate_threshold_sweep,
 )
 from app.evaluation.runner import EvaluationRunner, load_dataset_from_path
 from app.main import create_app
+from app.services.gemini_client import LLMResult, LLMUsage
 from app.services.git_ingestor import clone_repository_at_commit
+from app.services.rag_service import ABSTAIN_MESSAGE
 from app.services.retriever import RetrievedChunk
 
 
@@ -50,6 +54,45 @@ def _chunk(
         rrf_score=0.03 / rank,
         rank=rank,
     )
+
+
+class FakeUsageLLM:
+    """Deterministic LLM double that reports token usage and canned eval answers."""
+
+    model = "fake-eval-llm"
+
+    def generate_with_usage(
+        self,
+        *,
+        system_instruction: str,
+        user_prompt: str,
+        temperature: float = 0.1,
+    ) -> LLMResult:
+        if "Return the JSON score now" in user_prompt:
+            text = '{"score": 1.0, "rationale": "matches expected evidence"}'
+        elif "Kubernetes Helm charts" in user_prompt:
+            text = ABSTAIN_MESSAGE
+        elif "login" in user_prompt.lower():
+            text = "`routes.py` `login_user` returns the user dictionary for login."
+        else:
+            text = "`auth.py` `verify_jwt_token` checks for a Bearer token prefix."
+        return LLMResult(
+            text=text,
+            usage=LLMUsage(prompt_tokens=11, completion_tokens=7, total_tokens=18),
+        )
+
+    def generate(
+        self,
+        *,
+        system_instruction: str,
+        user_prompt: str,
+        temperature: float = 0.1,
+    ) -> str:
+        return self.generate_with_usage(
+            system_instruction=system_instruction,
+            user_prompt=user_prompt,
+            temperature=temperature,
+        ).text
 
 
 def test_recall_and_mrr_dedupe_by_file_and_symbol() -> None:
@@ -107,6 +150,69 @@ def test_threshold_sweep_metrics() -> None:
     assert math.isclose(by_t[0.60].positive_pass_rate, 1.0)
     assert math.isclose(by_t[0.60].negative_abstain_rate, 1.0)
     assert math.isclose(by_t[0.60].balanced_accuracy, 1.0)
+
+
+def test_evaluate_citations_scores_file_symbol_type_and_lines() -> None:
+    label = ExpectedLabel(
+        file_path="jwt/api_jwt.py",
+        symbol_name="_validate_exp",
+        symbol_type="method",
+        parent_class="PyJWT",
+        start_line=499,
+        end_line=513,
+    )
+    good = SimpleNamespace(
+        file_path="jwt/api_jwt.py",
+        symbol_name="_validate_exp",
+        symbol_type="method",
+        parent_class="PyJWT",
+        start_line=499,
+        end_line=513,
+    )
+    wrong_symbol = SimpleNamespace(
+        file_path="jwt/api_jwt.py",
+        symbol_name="_validate_nbf",
+        symbol_type="method",
+        parent_class="PyJWT",
+        start_line=485,
+        end_line=497,
+    )
+    eval_result = evaluate_citations([good, wrong_symbol], [label])
+    assert eval_result.correct_citations == 1
+    assert eval_result.total_citations == 2
+    assert eval_result.matched_label_count == 1
+    assert math.isclose(eval_result.citation_precision, 0.5)
+    assert math.isclose(eval_result.citation_recall, 1.0)
+    assert math.isclose(eval_result.citation_f1, 2 / 3)
+    assert len(eval_result.incorrect_citations) == 1
+    assert eval_result.missed_labels == []
+
+
+def test_agentic_pyjwt_dataset_structure() -> None:
+    dataset_path = (
+        Path(__file__).resolve().parent.parent
+        / "app"
+        / "evaluation"
+        / "datasets"
+        / "pyjwt_agentic_v1.json"
+    )
+    ds = load_dataset_from_path(dataset_path)
+    assert ds.name == "pyjwt-agentic-v1"
+    assert ds.repository_url == "https://github.com/jpadilla/pyjwt"
+    assert len(ds.commit_sha) == 40
+    assert ds.verified is False
+    assert len(ds.positive_questions) == 50
+    assert len(ds.negative_questions) == 10
+    assert sum(1 for q in ds.positive_questions if q.split == "dev") == 34
+    assert sum(1 for q in ds.positive_questions if q.split == "holdout") == 16
+    for question in ds.positive_questions:
+        assert question.answer_points
+        for label in question.expected:
+            assert label.file_path.startswith("jwt/")
+            assert label.symbol_name
+            assert label.start_line is not None
+            assert label.end_line is not None
+            assert label.start_line <= label.end_line
 
 
 def test_clone_repository_at_pinned_commit_sha(tmp_path: Path) -> None:
@@ -230,6 +336,11 @@ def test_evaluation_runner_and_api_endpoints_with_local_fixture(tmp_path: Path) 
         chroma_persist_dir=tmp_path / "chroma",
         bm25_persist_dir=tmp_path / "bm25",
         embedding_device="cpu",
+        gemini_input_cost_per_1m_tokens=1.0,
+        gemini_output_cost_per_1m_tokens=2.0,
+        eval_judge_model="fake-eval-llm",
+        evidence_vector_threshold=0.0,
+        evidence_bm25_threshold=0.0,
     )
     init_db(settings.sqlite_db_path)
 
@@ -268,3 +379,35 @@ def test_evaluation_runner_and_api_endpoints_with_local_fixture(tmp_path: Path) 
         hist_resp = client.get("/api/evaluation/history")
         assert hist_resp.status_code == 200
         assert len(hist_resp.json()) == 4
+
+    # Answer-mode evaluation persists correctness, citations, latency, tokens, and cost.
+    runner._llm = FakeUsageLLM()  # type: ignore[attr-defined]
+    answer_runs = runner.run_evaluation(
+        "fixture-eval",
+        mode="hybrid",
+        split="all",
+        eval_kind="answer",
+        variant="answer-baseline",
+    )
+    assert len(answer_runs) == 1
+    answer_run = answer_runs[0]
+    assert answer_run.eval_kind == "answer"
+    assert answer_run.search_mode == "hybrid"
+    assert answer_run.variant == "answer-baseline"
+    assert answer_run.split == "all"
+    assert answer_run.dataset_size == 2
+    assert answer_run.answer_correctness == 1.0
+    assert answer_run.citation_precision is not None
+    assert answer_run.citation_recall is not None
+    assert answer_run.citation_f1 is not None
+    assert answer_run.abstain_accuracy == 1.0
+    assert answer_run.latency_avg_ms is not None
+    assert answer_run.latency_p95_ms is not None
+    assert answer_run.total_tokens is not None and answer_run.total_tokens > 0
+    assert answer_run.estimated_cost_usd is not None and answer_run.estimated_cost_usd > 0
+
+    answer_questions = runner.get_question_results(answer_run.id)
+    assert len(answer_questions) == 3  # two positives + one negative
+    assert all(row.latency_ms is not None for row in answer_questions)
+    assert any(row.kind == "negative" and row.abstained == 1 for row in answer_questions)
+    assert any(row.answer_correctness == 1.0 for row in answer_questions)

@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     gemini_max_retries: int = Field(default=3, ge=0, le=10)
     max_context_chars: int = Field(default=24000, ge=1000, le=200000)
 
+    # Optional USD pricing per 1M tokens for cost estimation. When unset/zero,
+    # evaluation stores token counts but leaves estimated_cost_usd NULL.
+    gemini_input_cost_per_1m_tokens: float = Field(default=0.0, ge=0.0)
+    gemini_output_cost_per_1m_tokens: float = Field(default=0.0, ge=0.0)
+    eval_judge_model: str = ""
+
     # Evidence threshold (calibrated against raw vector cosine similarity / BM25 score)
     evidence_vector_threshold: float = Field(default=0.66, ge=0.0, le=1.0)
     evidence_bm25_threshold: float = Field(default=15.0, ge=0.0)

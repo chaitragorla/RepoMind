@@ -10,6 +10,10 @@ from app.services.retriever import RetrievedChunk
 class ExpectedLabel:
     file_path: str
     symbol_name: str
+    symbol_type: str = ""
+    parent_class: str = ""
+    start_line: int | None = None
+    end_line: int | None = None
 
 
 @dataclass(frozen=True)
@@ -49,8 +53,13 @@ def dedupe_chunks_by_file_and_symbol(
 
 def _is_relevant_chunk(chunk: RetrievedChunk, expected: Sequence[ExpectedLabel]) -> bool:
     for label in expected:
-        if chunk.file_path == label.file_path and chunk.symbol_name == label.symbol_name:
-            return True
+        if chunk.file_path != label.file_path or chunk.symbol_name != label.symbol_name:
+            continue
+        if label.symbol_type and chunk.symbol_type != label.symbol_type:
+            continue
+        if label.parent_class and chunk.parent_class != label.parent_class:
+            continue
+        return True
     return False
 
 
@@ -133,3 +142,124 @@ def evaluate_threshold_sweep(
             )
         )
     return points
+
+
+@dataclass(frozen=True)
+class CitationEval:
+    """Citation precision/recall/F1 against expected evidence labels."""
+
+    citation_precision: float
+    citation_recall: float
+    citation_f1: float
+    correct_citations: int
+    total_citations: int
+    matched_label_count: int
+    total_label_count: int
+    incorrect_citations: list[dict[str, object]]
+    missed_labels: list[dict[str, object]]
+
+
+def _line_ranges_overlap(
+    a_start: int | None,
+    a_end: int | None,
+    b_start: int | None,
+    b_end: int | None,
+) -> bool:
+    """Return True when two optional 1-based inclusive line ranges overlap."""
+    values = (a_start, a_end, b_start, b_end)
+    if not all(isinstance(v, int) and v > 0 for v in values):
+        return True
+    a_s, a_e, b_s, b_e = values
+    return a_s <= b_e and b_s <= a_e  # type: ignore[operator]
+
+
+def _citation_matches_label(citation: object, label: ExpectedLabel) -> bool:
+    file_path = str(getattr(citation, "file_path", ""))
+    symbol_name = str(getattr(citation, "symbol_name", ""))
+    parent_class = str(getattr(citation, "parent_class", ""))
+    symbol_type = str(getattr(citation, "symbol_type", ""))
+    start_line = getattr(citation, "start_line", None)
+    end_line = getattr(citation, "end_line", None)
+
+    if file_path != label.file_path or symbol_name != label.symbol_name:
+        return False
+    if label.symbol_type and symbol_type != label.symbol_type:
+        return False
+    if label.parent_class and parent_class != label.parent_class:
+        return False
+    return _line_ranges_overlap(
+        start_line if isinstance(start_line, int) else None,
+        end_line if isinstance(end_line, int) else None,
+        label.start_line,
+        label.end_line,
+    )
+
+
+def _label_to_dict(label: ExpectedLabel) -> dict[str, object]:
+    return {
+        "file_path": label.file_path,
+        "symbol_name": label.symbol_name,
+        "symbol_type": label.symbol_type,
+        "parent_class": label.parent_class,
+        "start_line": label.start_line,
+        "end_line": label.end_line,
+    }
+
+
+def _citation_to_dict(citation: object) -> dict[str, object]:
+    return {
+        "file_path": str(getattr(citation, "file_path", "")),
+        "symbol_name": str(getattr(citation, "symbol_name", "")),
+        "parent_class": str(getattr(citation, "parent_class", "")),
+        "symbol_type": str(getattr(citation, "symbol_type", "")),
+        "start_line": getattr(citation, "start_line", None),
+        "end_line": getattr(citation, "end_line", None),
+    }
+
+
+def evaluate_citations(
+    citations: Sequence[object],
+    expected_labels: Sequence[ExpectedLabel],
+) -> CitationEval:
+    """Score answer citations against expected file/symbol/line evidence."""
+    total_labels = len(expected_labels)
+    matched_label_indexes: set[int] = set()
+    correct_citations = 0
+    incorrect: list[dict[str, object]] = []
+
+    for citation in citations:
+        matched = False
+        for idx, label in enumerate(expected_labels):
+            if _citation_matches_label(citation, label):
+                matched = True
+                matched_label_indexes.add(idx)
+                break
+        if matched:
+            correct_citations += 1
+        else:
+            incorrect.append(_citation_to_dict(citation))
+
+    total_citations = len(citations)
+    precision = correct_citations / total_citations if total_citations else 0.0
+    recall = len(matched_label_indexes) / total_labels if total_labels else 0.0
+    f1 = (
+        2 * precision * recall / (precision + recall)
+        if precision + recall > 0
+        else 0.0
+    )
+    missed = [
+        _label_to_dict(label)
+        for idx, label in enumerate(expected_labels)
+        if idx not in matched_label_indexes
+    ]
+    return CitationEval(
+        citation_precision=precision,
+        citation_recall=recall,
+        citation_f1=f1,
+        correct_citations=correct_citations,
+        total_citations=total_citations,
+        matched_label_count=len(matched_label_indexes),
+        total_label_count=total_labels,
+        incorrect_citations=incorrect,
+        missed_labels=missed,
+    )

@@ -240,8 +240,10 @@ Phase 1 added the rigorous eval harness (`pyjwt-agentic-v1`, 50 labeled question
 | graph-hybrid-v1 | holdout | hybrid | 0.8125 | 0.6063 | aggressive boost regressed holdout |
 | graph-hybrid-v2 | dev | hybrid | 1.0000 | 0.8637 | preserves fused head; graph fills tail slot |
 | graph-hybrid-v2 | holdout | hybrid | 1.0000 | 1.0000 | matches baseline on holdout |
+| rerank-hybrid | dev | hybrid | 0.9706 | 0.8603 | small MRR gain, ~2.7s/query CPU latency |
+| rerank-hybrid | holdout | hybrid | 0.9375 | 0.8906 | holdout Recall@5 regressed vs baseline |
 
-Reranker and agent answer-quality runs are implemented but were not benchmarked in this pass; run them with `--rerank` and `--agent` once model/API budget allows.
+Reranker retrieval ablations are recorded above; agent answer-quality runs are implemented but were not benchmarked in this pass — run them with `--agent` once API budget allows.
 
 ---
 

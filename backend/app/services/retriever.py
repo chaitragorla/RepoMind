@@ -1,13 +1,30 @@
 """Hybrid retrieval combining ChromaDB vector search and BM25 via Reciprocal Rank Fusion."""
 
-from dataclasses import dataclass, field
-from typing import Literal, Optional, Sequence
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from typing import Literal, Optional, Protocol, Sequence
 
 from app.services.bm25_store import BM25SearchHit, BM25Store
 from app.services.embedder import Embedder
+from app.services.reranker import Reranker, build_rerank_passage
 from app.services.vector_store import ChromaVectorStore, VectorSearchHit
 
 SearchMode = Literal["vector", "hybrid"]
+
+
+class GraphExpander(Protocol):
+    """Optional graph expansion hook applied after RRF/rerank fusion."""
+
+    def expand(
+        self,
+        repository_id: str,
+        query: str,
+        chunks: Sequence[RetrievedChunk],
+        *,
+        top_k: int,
+    ) -> list[RetrievedChunk]:
+        ...
 
 
 @dataclass(frozen=True)
@@ -30,6 +47,7 @@ class RetrievedChunk:
     vector_similarity: Optional[float] = None
     bm25_score: Optional[float] = None
     rrf_score: float = 0.0
+    rerank_score: Optional[float] = None
     rank: int = 0
 
 
@@ -182,12 +200,55 @@ class HybridRetriever:
         bm25_store: BM25Store,
         rrf_k: int = 60,
         default_top_k: int = 5,
+        reranker: Optional[Reranker] = None,
+        rerank_top_n: int = 20,
+        graph_expander: Optional[GraphExpander] = None,
+        graph_candidate_k: int = 20,
     ) -> None:
         self.embedder = embedder
         self.vector_store = vector_store
         self.bm25_store = bm25_store
         self.rrf_k = rrf_k
         self.default_top_k = default_top_k
+        self.reranker = reranker
+        self.rerank_top_n = max(rerank_top_n, default_top_k)
+        self.graph_expander = graph_expander
+        self.graph_candidate_k = max(graph_candidate_k, default_top_k)
+
+    def _rerank(self, query: str, chunks: list[RetrievedChunk], *, top_k: int) -> list[RetrievedChunk]:
+        """Rerank fused candidates with a cross-encoder when configured."""
+        if self.reranker is None or not chunks:
+            return chunks[:top_k]
+        candidates = chunks[: self.rerank_top_n]
+        pairs = [(query, build_rerank_passage(chunk)) for chunk in candidates]
+        scores = self.reranker.score_pairs(pairs)
+        scored = sorted(
+            zip(candidates, scores),
+            key=lambda item: (item[1], item[0].rrf_score, item[0].vector_similarity or -1.0),
+            reverse=True,
+        )
+        return [
+            replace(chunk, rerank_score=score, rank=rank)
+            for rank, (chunk, score) in enumerate(scored[:top_k], start=1)
+        ]
+
+    def _finalize(
+        self,
+        repository_id: str,
+        query: str,
+        chunks: list[RetrievedChunk],
+        *,
+        top_k: int,
+    ) -> list[RetrievedChunk]:
+        reranked = self._rerank(query, chunks, top_k=len(chunks))
+        if self.graph_expander is not None:
+            return self.graph_expander.expand(
+                repository_id,
+                query,
+                reranked,
+                top_k=top_k,
+            )
+        return reranked[:top_k]
 
     def retrieve(
         self,
@@ -203,7 +264,12 @@ class HybridRetriever:
             return []
 
         final_k = top_k if top_k is not None else self.default_top_k
-        candidate_k = max(final_k * 4, 20) if mode == "hybrid" else final_k
+        wants_extra_candidates = self.reranker is not None or self.graph_expander is not None
+        candidate_k = (
+            max(final_k * 4, self.rerank_top_n, self.graph_candidate_k)
+            if wants_extra_candidates
+            else (max(final_k * 4, 20) if mode == "hybrid" else final_k)
+        )
 
         query_vec = self.embedder.embed_query(cleaned)
         vector_hits = self.vector_store.query_repository(
@@ -213,12 +279,13 @@ class HybridRetriever:
         )
 
         if mode == "vector":
-            return reciprocal_rank_fusion(
+            fused = reciprocal_rank_fusion(
                 vector_hits,
                 [],
                 rrf_k=self.rrf_k,
-                top_k=final_k,
+                top_k=candidate_k,
             )
+            return self._finalize(repository_id, cleaned, fused, top_k=final_k)
 
         bm25_hits = self.bm25_store.query_repository(
             repository_id,
@@ -226,9 +293,10 @@ class HybridRetriever:
             top_k=candidate_k,
             fallback_chunks_loader=self.vector_store.get_repository_chunks,
         )
-        return reciprocal_rank_fusion(
+        fused = reciprocal_rank_fusion(
             vector_hits,
             bm25_hits,
             rrf_k=self.rrf_k,
-            top_k=final_k,
+            top_k=candidate_k,
         )
+        return self._finalize(repository_id, cleaned, fused, top_k=final_k)

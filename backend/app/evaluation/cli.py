@@ -10,6 +10,7 @@ from app.evaluation.runner import EvaluationRunner
 from app.services.bm25_store import BM25Store
 from app.services.embedder import get_embedder
 from app.services.gemini_client import GoogleGeminiClient
+from app.services.reranker import CrossEncoderReranker
 from app.services.vector_store import ChromaVectorStore
 
 
@@ -21,6 +22,9 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--eval-kind", choices=["retrieval", "answer"], default="retrieval")
     parser.add_argument("--variant", default="baseline")
     parser.add_argument("--force-reindex", action="store_true")
+    parser.add_argument("--rerank", action="store_true", help="Enable cross-encoder reranking")
+    parser.add_argument("--graph", action="store_true", help="Enable graph-expanded retrieval")
+    parser.add_argument("--agent", action="store_true", help="Use Gemini function-calling agent for answer eval")
     return parser.parse_args()
 
 
@@ -47,6 +51,11 @@ def main() -> int:
         vector_store=vector_store,
         bm25_store=bm25_store,
         llm=llm,
+        reranker=(
+            CrossEncoderReranker(settings.reranker_model, device=settings.embedding_device)
+            if args.rerank
+            else None
+        ),
     )
     runs = runner.run_evaluation(
         args.dataset,
@@ -55,6 +64,9 @@ def main() -> int:
         eval_kind=args.eval_kind,
         variant=args.variant,
         force_reindex=args.force_reindex,
+        use_rerank=args.rerank,
+        use_graph=args.graph,
+        use_agent=args.agent,
     )
     payload = [
         {

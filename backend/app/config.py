@@ -66,6 +66,18 @@ class Settings(BaseSettings):
     gemini_output_cost_per_1m_tokens: float = Field(default=0.0, ge=0.0)
     eval_judge_model: str = ""
 
+    # Retrieval enhancements (Phase 2+)
+    reranker_enabled: bool = False
+    reranker_model: str = "BAAI/bge-reranker-base"
+    reranker_top_n: int = Field(default=20, ge=5, le=100)
+    graph_enabled: bool = False
+    graph_persist_dir: Path = Path("./data/graphs")
+    graph_candidate_k: int = Field(default=20, ge=5, le=100)
+    graph_expansion_depth: int = Field(default=1, ge=1, le=3)
+    graph_expansion_max_chunks: int = Field(default=20, ge=5, le=200)
+    agent_enabled: bool = False
+    agent_max_steps: int = Field(default=5, ge=1, le=10)
+
     # Evidence threshold (calibrated against raw vector cosine similarity / BM25 score)
     evidence_vector_threshold: float = Field(default=0.66, ge=0.0, le=1.0)
     evidence_bm25_threshold: float = Field(default=15.0, ge=0.0)

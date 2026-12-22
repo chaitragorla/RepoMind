@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.dependencies import (
     get_llm_generator,
+    get_reranker,
     get_request_settings,
     get_shared_bm25_store,
     get_shared_embedder,
@@ -22,6 +23,7 @@ from app.services.bm25_store import BM25Store
 from app.services.embedder import Embedder
 from app.services.gemini_client import LLMGenerator
 from app.services.git_ingestor import IngestionError
+from app.services.reranker import Reranker
 from app.services.vector_store import ChromaVectorStore
 
 router = APIRouter(tags=["evaluation"])
@@ -33,6 +35,7 @@ def get_eval_runner(
     vector_store: ChromaVectorStore = Depends(get_shared_vector_store),
     bm25_store: BM25Store = Depends(get_shared_bm25_store),
     llm: LLMGenerator = Depends(get_llm_generator),
+    reranker: Reranker = Depends(get_reranker),
 ) -> EvaluationRunner:
     return EvaluationRunner(
         settings,
@@ -40,6 +43,7 @@ def get_eval_runner(
         vector_store=vector_store,
         bm25_store=bm25_store,
         llm=llm,
+        reranker=reranker,
     )
 
 
@@ -139,6 +143,9 @@ def run_evaluation(
             eval_kind=payload.eval_kind,
             variant=payload.variant,
             force_reindex=payload.force_reindex,
+            use_rerank=payload.use_rerank,
+            use_graph=payload.use_graph,
+            use_agent=payload.use_agent,
         )
     except FileNotFoundError as exc:
         raise HTTPException(

@@ -222,6 +222,27 @@ All settings are configured via `.env` (see [.env.example](file:///Users/chaitra
 
 ---
 
+## Agentic & Graph-Augmented Retrieval (Phases 2–4)
+
+Phase 1 added the rigorous eval harness (`pyjwt-agentic-v1`, 50 labeled questions, dev/holdout splits, answer correctness, citation P/R/F1, latency, tokens). Phases 2–4 add optional retrieval/agent upgrades behind flags:
+
+- **Phase 2 — Cross-encoder reranker**: `app/services/reranker.py` wraps `sentence-transformers.CrossEncoder` (`RERANKER_MODEL`, default `BAAI/bge-reranker-base`). Enable with `--rerank` / `use_rerank=true`; it rescores the top `RERANKER_TOP_N` RRF candidates before final top-k.
+- **Phase 3 — Code graph + graph-expanded retrieval**: `app/services/code_graph.py` builds a per-repo NetworkX-style adjacency graph from Tree-sitter chunks plus `ast` imports/calls, persisted by `GraphStore` under `GRAPH_PERSIST_DIR`. `GraphExpander` boosts chunks adjacent to the top seed hits. Enable with `--graph` / `use_graph=true`.
+- **Phase 4 — Gemini function-calling agent**: `app/services/agent.py` exposes read-only tools `search_code`, `open_file`, and `find_callers`, capped by `AGENT_MAX_STEPS` (default 5). Enable for answer evals with `--agent` / `use_agent=true`.
+
+### Ablation results so far (`pyjwt-agentic-v1`, retrieval only)
+
+| Variant | Split | Mode | Recall@5 | MRR | Note |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| baseline | dev | hybrid | 0.9706 | 0.8578 | Phase 1 baseline |
+| baseline | holdout | hybrid | 1.0000 | 1.0000 | Phase 1 baseline |
+| graph-hybrid | dev | hybrid | 0.9706 | 0.6799 | graph expansion regressed MRR |
+| graph-hybrid | holdout | hybrid | 0.8125 | 0.6063 | graph expansion regressed holdout |
+
+Reranker and agent answer-quality runs are implemented but were not benchmarked in this pass; run them with `--rerank` and `--agent` once model/API budget allows.
+
+---
+
 ## Design Decisions
 
 - **Why Tree-sitter over fixed-size chunks**: Fixed-size character/token slicing cuts mid-function, drops decorators (like `@router.post("/login")`), and creates inaccurate line boundaries. Tree-sitter parses Python's concrete syntax tree to isolate whole classes, methods, functions, and module headers while keeping exact 1-based line numbers.
@@ -239,7 +260,7 @@ All settings are configured via `.env` (see [.env.example](file:///Users/chaitra
 - **Python-only in V1**: `BaseCodeParser` is designed for multi-language expansion, but only `PythonTreeSitterParser` is implemented in V1.
 - **Unverified Benchmark Labels**: The 40 questions in `pyjwt_benchmark.json` were drafted directly from source code and remain marked `unverified` pending human sign-off.
 - **In-Process Background Jobs**: FastAPI `BackgroundTasks` runs indexing in-process; restarting the backend mid-job leaves that job marked `running` until re-indexed.
-- **No Reranker in V1**: Cross-encoder reranking is intentionally omitted in V1 to keep Apple Silicon CPU latency low.
+- **Optional Reranker/Graph/Agent**: Cross-encoder reranking, graph-expanded retrieval, and the Gemini function-calling agent are implemented behind flags, but only graph-expanded retrieval has been benchmarked so far (it regressed MRR/holdout recall and needs tuning).
 - **Manual Answer Quality Review**: Retrieval evaluation measures `Recall@5` and `MRR` only; answer explanation quality requires manual spot checks with a live `GEMINI_API_KEY`.
 
 ---
@@ -247,7 +268,7 @@ All settings are configured via `.env` (see [.env.example](file:///Users/chaitra
 ## Future Improvements
 
 - Add Tree-sitter parsers behind `BaseCodeParser` for TypeScript/JavaScript, Go, and Rust.
-- Add optional cross-encoder reranking (`BAAI/bge-reranker-base`) after RRF fusion.
+- Tune graph-expansion boost/seed counts and rerun dev/holdout ablations for reranker and agent variants.
 - Support streaming Gemini responses over SSE for faster perceived latency.
 - Move background indexing to a dedicated worker queue for restart resilience.
 - Add automated LLM faithfulness spot-check tooling alongside retrieval benchmarks.

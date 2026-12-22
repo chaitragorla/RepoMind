@@ -25,12 +25,15 @@ from app.evaluation.metrics import (
     evaluate_question,
     evaluate_threshold_sweep,
 )
+from app.services.agent import AgentService
 from app.services.bm25_store import BM25Store
+from app.services.code_graph import GraphExpander, GraphStore, build_code_graph
 from app.services.embedder import Embedder, get_embedder
 from app.services.gemini_client import LLMGenerator, LLMUsage
 from app.services.git_ingestor import clone_repository_at_commit, discover_python_files
 from app.services.parser import CodeChunk, PythonTreeSitterParser
 from app.services.rag_service import RAGService, passes_evidence_threshold
+from app.services.reranker import Reranker
 from app.services.retriever import HybridRetriever, RetrievedChunk, SearchMode
 from app.services.vector_store import ChromaVectorStore
 
@@ -267,6 +270,8 @@ class EvaluationRunner:
         vector_store: Optional[ChromaVectorStore] = None,
         bm25_store: Optional[BM25Store] = None,
         llm: Optional[LLMGenerator] = None,
+        reranker: Optional[Reranker] = None,
+        graph_store: Optional[GraphStore] = None,
     ) -> None:
         self.settings = settings
         self.datasets_dir = datasets_dir
@@ -274,6 +279,8 @@ class EvaluationRunner:
         self._vector_store = vector_store
         self._bm25_store = bm25_store
         self._llm = llm
+        self._reranker = reranker
+        self._graph_store = graph_store or GraphStore(settings.graph_persist_dir)
 
     @property
     def embedder(self) -> Embedder:
@@ -362,6 +369,7 @@ class EvaluationRunner:
                 max_chunk_chars=self.settings.chunk_max_chars,
             )
             all_chunks: list[CodeChunk] = []
+            sources: dict[str, str] = {}
             for f in discovery.files:
                 if not parser.supports_file(f.relative_path):
                     continue
@@ -369,6 +377,7 @@ class EvaluationRunner:
                     src = f.absolute_path.read_text(encoding="utf-8")
                 except (OSError, UnicodeDecodeError):
                     continue
+                sources[f.relative_path] = src
                 all_chunks.extend(
                     parser.parse_file(eval_repo_id, f.relative_path, src).chunks
                 )
@@ -376,17 +385,27 @@ class EvaluationRunner:
             embeddings = self.embedder.embed_documents([c.embedding_text for c in all_chunks])
             self.vector_store.replace_repository_chunks(eval_repo_id, all_chunks, embeddings)
             self.bm25_store.replace_repository_chunks(eval_repo_id, all_chunks)
+            graph = build_code_graph(eval_repo_id, all_chunks, sources)
+            self._graph_store.save(graph)
             return eval_repo_id
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    def _make_retriever(self) -> HybridRetriever:
+    def _make_retriever(self, *, use_rerank: bool = False, use_graph: bool = False) -> HybridRetriever:
         return HybridRetriever(
             embedder=self.embedder,
             vector_store=self.vector_store,
             bm25_store=self.bm25_store,
             rrf_k=self.settings.rrf_k,
             default_top_k=5,
+            reranker=self._reranker if use_rerank else None,
+            rerank_top_n=self.settings.reranker_top_n,
+            graph_expander=(
+                GraphExpander(self._graph_store)
+                if use_graph
+                else None
+            ),
+            graph_candidate_k=self.settings.graph_candidate_k,
         )
 
     def _persist_run(
@@ -544,8 +563,10 @@ class EvaluationRunner:
         *,
         split: DatasetSplit,
         variant: str,
+        use_rerank: bool = False,
+        use_graph: bool = False,
     ) -> StoredEvaluationRun:
-        retriever = self._make_retriever()
+        retriever = self._make_retriever(use_rerank=use_rerank, use_graph=use_graph)
         positives = _filter_by_split(dataset.positive_questions, split)
         negatives = _filter_by_split(dataset.negative_questions, split)
 
@@ -728,13 +749,16 @@ class EvaluationRunner:
         *,
         split: DatasetSplit,
         variant: str,
+        use_rerank: bool = False,
+        use_graph: bool = False,
+        use_agent: bool = False,
     ) -> StoredEvaluationRun:
         if self._llm is None:
             raise ValueError("An LLM is required for answer evaluation.")
         llm = self._llm
         judge_llm: UsageAwareLLM = llm  # type: ignore[assignment]
 
-        retriever = self._make_retriever()
+        retriever = self._make_retriever(use_rerank=use_rerank, use_graph=use_graph)
         rag = RAGService(
             retriever=retriever,
             llm=llm,
@@ -742,6 +766,35 @@ class EvaluationRunner:
             bm25_threshold=self.settings.evidence_bm25_threshold,
             max_context_chars=self.settings.max_context_chars,
         )
+        agent = (
+            AgentService(
+                llm=llm,
+                retriever=retriever,
+                vector_store=self.vector_store,
+                bm25_store=self.bm25_store,
+                graph_store=self._graph_store,
+                max_steps=self.settings.agent_max_steps,
+            )
+            if use_agent
+            else None
+        )
+
+        def _ask(question: str, usage: list[LLMUsage]):
+            if agent is not None:
+                result = agent.answer_question(
+                    eval_repo_id,
+                    question,
+                    mode=mode,
+                    usage_out=usage,
+                )
+                result.standalone_query = question  # type: ignore[attr-defined]
+                return result
+            return rag.answer_question(
+                eval_repo_id,
+                question,
+                mode=mode,
+                usage_out=usage,
+            )
 
         positives = _filter_by_split(dataset.positive_questions, split)
         negatives = _filter_by_split(dataset.negative_questions, split)
@@ -762,12 +815,7 @@ class EvaluationRunner:
             usage: list[LLMUsage] = []
             answer_start = time.perf_counter()
             try:
-                rag_answer = rag.answer_question(
-                    eval_repo_id,
-                    q.question,
-                    mode=mode,
-                    usage_out=usage,
-                )
+                rag_answer = _ask(q.question, usage)
             except Exception as exc:  # noqa: BLE001 - record per-question failures
                 latency_ms = (time.perf_counter() - start) * 1000.0
                 latencies.append(latency_ms)
@@ -897,12 +945,7 @@ class EvaluationRunner:
             start = time.perf_counter()
             usage: list[LLMUsage] = []
             try:
-                rag_answer = rag.answer_question(
-                    eval_repo_id,
-                    neg.question,
-                    mode=mode,
-                    usage_out=usage,
-                )
+                rag_answer = _ask(neg.question, usage)
             except Exception as exc:  # noqa: BLE001
                 latency_ms = (time.perf_counter() - start) * 1000.0
                 latencies.append(latency_ms)
@@ -1047,6 +1090,9 @@ class EvaluationRunner:
         variant: str = "baseline",
         force_reindex: bool = False,
         clone_source_override: Optional[str] = None,
+        use_rerank: bool = False,
+        use_graph: bool = False,
+        use_agent: bool = False,
     ) -> list[StoredEvaluationRun]:
         """Run evaluation for a dataset/split/kind and store results in SQLite."""
         dataset = self.load_dataset(dataset_name)
@@ -1059,13 +1105,30 @@ class EvaluationRunner:
         if eval_kind == "answer":
             modes: list[SearchMode] = [mode] if mode in ("vector", "hybrid") else ["hybrid"]
             return [
-                self._run_answer_mode(dataset, eval_repo_id, m, split=split, variant=variant)
+                self._run_answer_mode(
+                    dataset,
+                    eval_repo_id,
+                    m,
+                    split=split,
+                    variant=variant,
+                    use_rerank=use_rerank,
+                    use_graph=use_graph,
+                    use_agent=use_agent,
+                )
                 for m in modes
             ]
 
         modes = ["vector", "hybrid"] if mode == "both" else [mode]
         return [
-            self._run_retrieval_mode(dataset, eval_repo_id, m, split=split, variant=variant)
+            self._run_retrieval_mode(
+                dataset,
+                eval_repo_id,
+                m,
+                split=split,
+                variant=variant,
+                use_rerank=use_rerank,
+                use_graph=use_graph,
+            )
             for m in modes
         ]
 

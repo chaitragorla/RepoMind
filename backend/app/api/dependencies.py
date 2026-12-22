@@ -11,6 +11,7 @@ from app.services.conversation_store import ConversationStore
 from app.services.embedder import Embedder, get_embedder
 from app.services.gemini_client import GoogleGeminiClient, LLMGenerator
 from app.services.rag_service import RAGService
+from app.services.reranker import CrossEncoderReranker, Reranker
 from app.services.retriever import HybridRetriever
 from app.services.vector_store import ChromaVectorStore
 
@@ -84,6 +85,13 @@ def get_llm_generator(
         timeout_seconds=settings.gemini_timeout_seconds,
         max_retries=settings.gemini_max_retries,
     )
+
+
+def get_reranker(
+    settings: Settings = Depends(get_request_settings),
+) -> Reranker:
+    """Return a lazy cross-encoder reranker; model loads only when scoring."""
+    return CrossEncoderReranker(settings.reranker_model, device=settings.embedding_device)
 
 
 def get_rag_service(

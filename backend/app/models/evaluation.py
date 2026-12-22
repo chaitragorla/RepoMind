@@ -24,6 +24,9 @@ class EvaluationRunRequest(BaseModel):
     eval_kind: Literal["retrieval", "answer"] = "retrieval"
     variant: str = Field(default="baseline", min_length=1, max_length=80)
     force_reindex: bool = False
+    use_rerank: bool = False
+    use_graph: bool = False
+    use_agent: bool = False
 
 
 class EvaluationRunResponse(BaseModel):

@@ -1,0 +1,255 @@
+{
+  "name": "pyjwt-pinned-v1",
+  "repository_url": "https://github.com/jpadilla/pyjwt",
+  "commit_sha": "0d231bfe088fc9af9a102ad04533daa50cbb2ac5",
+  "verified": false,
+  "description": "40 candidate retrieval questions drafted by reading jpadilla/pyjwt at pinned commit 0d231bfe, plus 10 negative out-of-scope questions for abstain threshold calibration.",
+  "positive_questions": [
+    {
+      "id": "q01",
+      "question": "Which method validates all JWT claims like exp, nbf, iat, aud, and iss?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_validate_claims"}]
+    },
+    {
+      "id": "q02",
+      "question": "How does PyJWT check that the exp expiration timestamp has not passed?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_validate_exp"}]
+    },
+    {
+      "id": "q03",
+      "question": "Where is the Not Before (nbf) claim validated with leeway?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_validate_nbf"}]
+    },
+    {
+      "id": "q04",
+      "question": "How is the Issued At (iat) claim checked to detect immature tokens?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_validate_iat"}]
+    },
+    {
+      "id": "q05",
+      "question": "Which method validates the audience (aud) claim including strict mode?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_validate_aud"}]
+    },
+    {
+      "id": "q06",
+      "question": "How does PyJWT verify the issuer (iss) claim against allowed issuers?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_validate_iss"}]
+    },
+    {
+      "id": "q07",
+      "question": "Where is the subject (sub) claim validated in JWT payloads?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_validate_sub"}]
+    },
+    {
+      "id": "q08",
+      "question": "Which method checks that the jti JWT ID claim is a string?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_validate_jti"}]
+    },
+    {
+      "id": "q09",
+      "question": "How does PyJWT verify that required claims are present in a token payload?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_validate_required_claims"}]
+    },
+    {
+      "id": "q10",
+      "question": "Which PyJWT method encodes a payload dictionary into a signed JWT string?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "encode"}]
+    },
+    {
+      "id": "q11",
+      "question": "How does PyJWT.decode verify and return the decoded JWT payload?",
+      "expected": [
+        {"file_path": "jwt/api_jwt.py", "symbol_name": "decode"},
+        {"file_path": "jwt/api_jwt.py", "symbol_name": "decode_complete"}
+      ]
+    },
+    {
+      "id": "q12",
+      "question": "Where does PyJWT serialize a payload dict into UTF-8 JSON bytes before signing?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "_encode_payload"}]
+    },
+    {
+      "id": "q13",
+      "question": "How are JWS segments split and base64url-decoded in PyJWS._load?",
+      "expected": [{"file_path": "jwt/api_jws.py", "symbol_name": "_load"}]
+    },
+    {
+      "id": "q14",
+      "question": "Which method verifies a JWS signature and checks allowed algorithms and key length?",
+      "expected": [{"file_path": "jwt/api_jws.py", "symbol_name": "_verify_signature"}]
+    },
+    {
+      "id": "q15",
+      "question": "How does PyJWS.get_unverified_header extract headers without verifying the signature?",
+      "expected": [{"file_path": "jwt/api_jws.py", "symbol_name": "get_unverified_header"}]
+    },
+    {
+      "id": "q16",
+      "question": "Where does PyJWS validate base64url segment padding to prevent malformed padding?",
+      "expected": [{"file_path": "jwt/api_jws.py", "symbol_name": "_decode_base64url_segment"}]
+    },
+    {
+      "id": "q17",
+      "question": "How does PyJWS validate critical header extensions (crit)?",
+      "expected": [{"file_path": "jwt/api_jws.py", "symbol_name": "_validate_crit"}]
+    },
+    {
+      "id": "q18",
+      "question": "Which method registers a custom signing algorithm in PyJWS?",
+      "expected": [{"file_path": "jwt/api_jws.py", "symbol_name": "register_algorithm"}]
+    },
+    {
+      "id": "q19",
+      "question": "How does PyJWS look up a registered algorithm by name?",
+      "expected": [{"file_path": "jwt/api_jws.py", "symbol_name": "get_algorithm_by_name"}]
+    },
+    {
+      "id": "q20",
+      "question": "Which function returns the default dictionary of supported JWT signing algorithms?",
+      "expected": [{"file_path": "jwt/algorithms.py", "symbol_name": "get_default_algorithms"}]
+    },
+    {
+      "id": "q21",
+      "question": "How does HMACAlgorithm prepare and validate HMAC secret keys?",
+      "expected": [
+        {"file_path": "jwt/algorithms.py", "symbol_name": "prepare_key"},
+        {"file_path": "jwt/algorithms.py", "symbol_name": "HMACAlgorithm"}
+      ]
+    },
+    {
+      "id": "q22",
+      "question": "How does HMACAlgorithm check minimum key length against hash digest size?",
+      "expected": [{"file_path": "jwt/algorithms.py", "symbol_name": "check_key_length"}]
+    },
+    {
+      "id": "q23",
+      "question": "Where is NoneAlgorithm implemented for unsigned JWT tokens?",
+      "expected": [
+        {"file_path": "jwt/algorithms.py", "symbol_name": "NoneAlgorithm"},
+        {"file_path": "jwt/algorithms.py", "symbol_name": "verify"}
+      ]
+    },
+    {
+      "id": "q24",
+      "question": "How does PyJWK determine the algorithm from kty and crv fields when alg is omitted?",
+      "expected": [{"file_path": "jwt/api_jwk.py", "symbol_name": "__init__"}]
+    },
+    {
+      "id": "q25",
+      "question": "How does PyJWKSet parse a list of JWK dictionaries and skip unusable keys?",
+      "expected": [{"file_path": "jwt/api_jwk.py", "symbol_name": "__init__"}]
+    },
+    {
+      "id": "q26",
+      "question": "How does PyJWKClient fetch JWKS JSON from a remote URI without following redirects?",
+      "expected": [
+        {"file_path": "jwt/jwks_client.py", "symbol_name": "fetch_data"},
+        {"file_path": "jwt/jwks_client.py", "symbol_name": "redirect_request"}
+      ]
+    },
+    {
+      "id": "q27",
+      "question": "Which method in PyJWKClient finds a signing key matching a JWT token kid header?",
+      "expected": [
+        {"file_path": "jwt/jwks_client.py", "symbol_name": "get_signing_key_from_jwt"},
+        {"file_path": "jwt/jwks_client.py", "symbol_name": "get_signing_key"}
+      ]
+    },
+    {
+      "id": "q28",
+      "question": "How does PyJWKClient filter JWK Set keys for signature use and kid?",
+      "expected": [
+        {"file_path": "jwt/jwks_client.py", "symbol_name": "_get_signing_keys_from_jwk_set"},
+        {"file_path": "jwt/jwks_client.py", "symbol_name": "get_signing_keys"}
+      ]
+    },
+    {
+      "id": "q29",
+      "question": "How does PyJWKClient handle refresh cooldown when a kid is missing from the cached JWKS?",
+      "expected": [{"file_path": "jwt/jwks_client.py", "symbol_name": "get_signing_key"}]
+    },
+    {
+      "id": "q30",
+      "question": "How does JWKSetCache store a JWK set and check whether the cache lifespan expired?",
+      "expected": [
+        {"file_path": "jwt/jwk_set_cache.py", "symbol_name": "is_expired"},
+        {"file_path": "jwt/jwk_set_cache.py", "symbol_name": "put"},
+        {"file_path": "jwt/jwk_set_cache.py", "symbol_name": "get"}
+      ]
+    },
+    {
+      "id": "q31",
+      "question": "How does base64url_decode add missing padding bytes before decoding?",
+      "expected": [{"file_path": "jwt/utils.py", "symbol_name": "base64url_decode"}]
+    },
+    {
+      "id": "q32",
+      "question": "Where are ECDSA DER signatures converted to and from raw r||s byte format?",
+      "expected": [
+        {"file_path": "jwt/utils.py", "symbol_name": "der_to_raw_signature"},
+        {"file_path": "jwt/utils.py", "symbol_name": "raw_to_der_signature"}
+      ]
+    },
+    {
+      "id": "q33",
+      "question": "How does is_pem_format detect PEM BEGIN/END markers in key bytes?",
+      "expected": [{"file_path": "jwt/utils.py", "symbol_name": "is_pem_format"}]
+    },
+    {
+      "id": "q34",
+      "question": "Which function checks whether a key starts with an SSH public key prefix?",
+      "expected": [{"file_path": "jwt/utils.py", "symbol_name": "is_ssh_key"}]
+    },
+    {
+      "id": "q35",
+      "question": "How does force_bytes convert str or bytes inputs and reject invalid types?",
+      "expected": [{"file_path": "jwt/utils.py", "symbol_name": "force_bytes"}]
+    },
+    {
+      "id": "q36",
+      "question": "Where are MissingRequiredClaimError and InvalidTokenError defined?",
+      "expected": [
+        {"file_path": "jwt/exceptions.py", "symbol_name": "MissingRequiredClaimError"},
+        {"file_path": "jwt/exceptions.py", "symbol_name": "InvalidTokenError"}
+      ]
+    },
+    {
+      "id": "q37",
+      "question": "Which function builds diagnostic platform and cryptography version info for bug reports?",
+      "expected": [{"file_path": "jwt/help.py", "symbol_name": "info"}]
+    },
+    {
+      "id": "q38",
+      "question": "Where are the Options and SigOptions TypedDict configurations defined?",
+      "expected": [
+        {"file_path": "jwt/types.py", "symbol_name": "Options"},
+        {"file_path": "jwt/types.py", "symbol_name": "SigOptions"}
+      ]
+    },
+    {
+      "id": "q39",
+      "question": "How does PyJWT.decode_complete handle the legacy verify parameter versus options?",
+      "expected": [{"file_path": "jwt/api_jwt.py", "symbol_name": "decode_complete"}]
+    },
+    {
+      "id": "q40",
+      "question": "How does to_base64url_uint encode a positive integer into base64url bytes?",
+      "expected": [
+        {"file_path": "jwt/utils.py", "symbol_name": "to_base64url_uint"},
+        {"file_path": "jwt/utils.py", "symbol_name": "from_base64url_uint"}
+      ]
+    }
+  ],
+  "negative_questions": [
+    {"id": "n01", "question": "How does this repository configure PostgreSQL connection pooling with SQLAlchemy?"},
+    {"id": "n02", "question": "Where are Kubernetes Helm charts and Ingress TLS rules defined?"},
+    {"id": "n03", "question": "Which React component renders the shopping cart checkout modal?"},
+    {"id": "n04", "question": "How are Stripe webhook signatures and refund events processed?"},
+    {"id": "n05", "question": "Where does the Celery worker schedule nightly email digest tasks?"},
+    {"id": "n06", "question": "How does the GraphQL resolver paginate user follower cursors?"},
+    {"id": "n07", "question": "Which PyTorch DataLoader transforms training images before ResNet inference?"},
+    {"id": "n08", "question": "Where are Redis rate-limiting Lua scripts loaded for FastAPI middleware?"},
+    {"id": "n09", "question": "How does the Terraform module provision AWS S3 bucket lifecycle policies?"},
+    {"id": "n10", "question": "Which gRPC protobuf service streams live stock ticker updates?"}
+  ]
+}

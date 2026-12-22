@@ -1,0 +1,31 @@
+# RepoMind Backend Dependencies (Python 3.11, macOS Apple Silicon arm64 & Linux Docker)
+# Exact versions are pinned to prevent breaking API drift across tree-sitter,
+# chromadb, pydantic, and google-genai.
+
+# Web framework & configuration (Pydantic v2 ecosystem)
+fastapi==0.168.1
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+# pydantic-settings is separate from pydantic in v2; required for .env loading
+pydantic-settings==2.16.3
+
+# Google Gemini official unified SDK (replaces deprecated google-generativeai)
+google-genai==3.8.0
+
+# Code parsing: tree-sitter 0.22+ replaced set_language() / build_library()
+# with Parser(Language(tspython.language())). Pinning 0.25.0 + 0.25.0 keeps
+# the Python grammar ABI aligned with the core bindings.
+tree-sitter==0.25.0
+tree-sitter-python==0.25.0
+
+# Embeddings & vector/lexical retrieval
+# BAAI/bge-small-en-v1.5 runs on CPU/MPS without GPU assumptions.
+sentence-transformers==6.3.0
+# chromadb 1.x uses Pydantic v2 natively and PersistentClient with hnsw:space=cosine
+# (0.3.x used Pydantic v1 / Client(Settings); 0.4-0.5 changed persistence APIs).
+chromadb==1.5.9
+rank-bm25==0.2.2
+
+# Testing (explicitly pinned because google-genai v3 switched internally to httpx2)
+pytest==8.3.5
+httpx==0.28.1
